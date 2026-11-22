@@ -62,7 +62,7 @@ global $RPCADMFUNC, $SUPRESS_TEMPLATE_SHOW, $SUPRESS_MAINBLOCK_SHOW, $SYSTEM_FLA
 global $DSlist, $PERM, $confPerm, $confPermUser, $systemAccessURL, $cron;
 global $timer, $mysql, $ip, $parse, $tpl, $lang, $config;
 global $TemplateCache, $siteDomainName;
-global $currentHandler, $ngTrackID, $ngCookieDomain;
+global $currentHandler, $ngTrackID, $ngCookieDomain, $ngAuthCookieName;
 global $twigGlobal, $twig, $twigLoader, $twigStringLoader;
 global $multiDomainName;
 // Initialize global variables
@@ -122,113 +122,26 @@ if (!defined('root')) {
 if (!defined('site_root')) {
     define('site_root', dirname(__DIR__) . '/');
 }
-// Define domain name for cookies
-// Определяем cookie-домен в формате `.example.org` (для поддоменов)
-$host = strtolower($_SERVER['HTTP_HOST']);
-if (preg_match("#^(.+?):\d+$#", $host, $m)) {
-    $host = $m[1]; // убираем порт
+require_once root . 'includes/inc/cookie_scope.php';
+$cookieHost = parse_url('http://' . ($_SERVER['HTTP_HOST'] ?? $_SERVER['SERVER_NAME'] ?? ''), PHP_URL_HOST);
+if (!is_string($cookieHost) || $cookieHost === '') {
+    throw new RuntimeException('Cannot determine the host for cookie isolation');
 }
-$hostParts = explode('.', $host);
-// Список составных доменов верхнего уровня (compound TLDs)
-$compoundTLDs = [
-    // com.*
-    'com.ua',
-    'com.br',
-    'com.au',
-    'com.tr',
-    'com.mx',
-    'com.ar',
-    'com.co',
-    'com.pl',
-    'com.sg',
-    'com.my',
-    'com.pk',
-    'com.eg',
-    'com.pe',
-    'com.vn',
-    'com.sa',
-    'com.ph',
-    'com.ng',
-    'com.bd',
-    // co.*
-    'co.uk',
-    'co.jp',
-    'co.in',
-    'co.za',
-    'co.kr',
-    'co.il',
-    'co.nz',
-    'co.th',
-    'co.id',
-    'co.ke',
-    // org.*
-    'org.uk',
-    'org.au',
-    'org.in',
-    'org.br',
-    'org.za',
-    'org.ua',
-    'org.nz',
-    'org.il',
-    'org.tr',
-    // net.*
-    'net.ua',
-    'net.au',
-    'net.br',
-    'net.in',
-    'net.nz',
-    'net.za',
-    'net.tr',
-    // gov.*
-    'gov.uk',
-    'gov.au',
-    'gov.br',
-    'gov.in',
-    'gov.za',
-    'gov.tr',
-    // edu.*
-    'edu.au',
-    'edu.br',
-    'edu.in',
-    'edu.tr',
-    'edu.za',
-    // ac.*
-    'ac.uk',
-    'ac.za',
-    'ac.jp',
-    'ac.in',
-    'ac.th',
-    'ac.nz',
-    // Другие популярные
-    'ne.jp',
-    'or.jp',
-    'go.jp',
-    'gr.jp',
-    'lg.jp',
-];
-if (count($hostParts) >= 2) {
-    // Проверяем, является ли домен составным (например, .com.ua)
-    $lastTwo = $hostParts[count($hostParts) - 2] . '.' . $hostParts[count($hostParts) - 1];
-    if (count($hostParts) >= 3 && in_array($lastTwo, $compoundTLDs)) {
-        // Для составных доменов типа .com.ua берем последние 3 части: .footballtransfer.com.ua
-        $ngCookieDomain = '.' . $hostParts[count($hostParts) - 3] . '.' . $lastTwo;
-    } else {
-        // Для обычных доменов берем последние 2 части: .footballtransfer.ru
-        $ngCookieDomain = '.' . $lastTwo;
-    }
-} else {
-    // Для одночастных доменов (например, localhost) безопаснее не указывать домен вовсе
-    $ngCookieDomain = '';
-}
+$cookieHost = strtolower($cookieHost);
+$cookieNames = ngCookieNames($cookieHost);
+$ngCookieDomain = '';
+$ngAuthCookieName = $cookieNames['auth'];
+// Ignore legacy parent-domain cookies, which may be sent alongside host-only cookies.
+ngSelectScopedCookies($_COOKIE, $cookieNames);
 // Manage trackID cookie - can be used for plugins that don't require authentication,
 // but need to track the user according to their ID
 $isHttps = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') || (isset($_SERVER['HTTP_X_FORWARDED_PROTO']) && $_SERVER['HTTP_X_FORWARDED_PROTO'] === 'https');
 if (!isset($_COOKIE['ngTrackID'])) {
     $ngTrackID = md5(md5(uniqid(rand(), 1)));
-    setcookie('ngTrackID', $ngTrackID, [
+    setcookie($cookieNames['track'], $ngTrackID, [
         'expires'  => time() + 86400 * 365,
         'path'     => '/',
-        'domain'   => $ngCookieDomain ?: null,
+        'domain'   => '',
         'secure'   => $isHttps,
         'httponly' => true,
         'samesite' => $isHttps ? 'None' : 'Lax',
@@ -334,10 +247,11 @@ if ($sessionLifetime <= 0) {
     // По умолчанию 24 часа, если в php.ini не задано положительное значение
     $sessionLifetime = 86400;
 }
+session_name($cookieNames['session']);
 session_set_cookie_params([
     'lifetime' => $sessionLifetime,
     'path'     => '/',
-    'domain'   => $ngCookieDomain ?: null,
+    'domain'   => '',
     'secure'   => $isHttps,
     'httponly' => true,
     // Для HTTPS и междоменного шаринга — None, иначе Lax чтобы cookie не отбрасывался браузером
@@ -345,6 +259,16 @@ session_set_cookie_params([
 ]);
 session_start();
 $timer->registerEvent('PHP session started');
+if ($_SESSION && ($_SESSION['ng_cookie_host'] ?? null) !== $cookieHost) {
+    if (!session_abort()) {
+        throw new RuntimeException('Cannot close a PHP session from another host');
+    }
+    session_id('');
+    if (!session_start()) {
+        throw new RuntimeException('Cannot isolate the PHP session for the current host');
+    }
+}
+$_SESSION['ng_cookie_host'] = $cookieHost;
 // Базовая привязка сессии к User-Agent (мягкая защита)
 if (!isset($_SESSION['ua_fingerprint'])) {
     $_SESSION['ua_fingerprint'] = substr(hash('sha256', ($_SERVER['HTTP_USER_AGENT'] ?? 'na')), 0, 16);

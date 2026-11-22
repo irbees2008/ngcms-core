@@ -68,6 +68,93 @@ function systemDboModify()
         ngSYSLOG(['plugin' => '#admin', 'item' => 'dbo', 'ds_id' => 0], ['action' => 'modify'], null, [0, 'SECURITY.TOKEN']);
         return false;
     }
+    if ($db->getDbType() === 'sqlite') {
+        if (!empty($_POST['sqlite_vacuum'])) {
+            $otherActions = [
+                'sqlite_check', 'sqlite_backup', 'sqlite_restore', 'cat_recount', 'masscheck',
+                'massrepair', 'massoptimize', 'massdelete', 'massbackup', 'delbackup',
+                'massdelbackup', 'restore',
+            ];
+            if (array_filter(array_intersect_key($_REQUEST, array_flip($otherActions)))) {
+                msg(['type' => 'error', 'text' => $lang['dbo']['sqlite_action_unavailable']]);
+                return false;
+            }
+            if (empty($_POST['sqlite_vacuum_confirm'])) {
+                msg(['type' => 'error', 'text' => $lang['dbo']['sqlite_vacuum_confirm_required']]);
+                return false;
+            }
+            try {
+                $result = $db->exec('VACUUM');
+                if ($result === null || $result === false) {
+                    msg(['type' => 'error', 'text' => $lang['dbo']['sqlite_vacuum_failed']]);
+                    return false;
+                }
+                if ($result instanceof PDOStatement) {
+                    $result->closeCursor();
+                }
+            } catch (PDOException $e) {
+                error_log('SQLite VACUUM failed: ' . $e->getMessage());
+                msg(['type' => 'error', 'text' => $lang['dbo']['sqlite_vacuum_failed']]);
+                return false;
+            }
+            msg(['text' => $lang['dbo']['sqlite_vacuum_ok']]);
+            return true;
+        }
+        if (!empty($_POST['sqlite_backup']) || !empty($_POST['sqlite_restore'])) {
+            require_once root . 'classes/NGSQLiteBackup.class.php';
+            try {
+                $backups = new NGSQLiteBackup($db, $config['dbpath'] ?? $config['dbname'], root . 'backups');
+                if (!empty($_POST['sqlite_restore'])) {
+                    if (empty($_POST['sqlite_restore_confirm']) || !is_string($_POST['sqlite_backup_name'] ?? null)) {
+                        msg(['type' => 'error', 'text' => $lang['dbo']['sqlite_restore_confirm_required']]);
+                        return false;
+                    }
+                    $beforeRestore = $backups->create();
+                    $backups->restore($_POST['sqlite_backup_name']);
+                    msg(['text' => sprintf($lang['dbo']['sqlite_restore_ok'], $beforeRestore)]);
+                } else {
+                    $name = $backups->create();
+                    msg(['text' => sprintf($lang['dbo']['sqlite_backup_ok'], $name)]);
+                }
+                return true;
+            } catch (Exception $e) {
+                error_log('SQLite backup operation failed: ' . $e->getMessage());
+                msg(['type' => 'error', 'text' => $lang['dbo']['sqlite_backup_failed'],
+                    'info' => htmlspecialchars($e->getMessage(), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8')]);
+                return false;
+            }
+        }
+        if (!empty($_REQUEST['sqlite_check']) &&
+            !array_filter(array_intersect_key($_REQUEST, array_flip([
+                'cat_recount', 'masscheck', 'massrepair', 'massoptimize', 'massdelete',
+                'massbackup', 'delbackup', 'massdelbackup', 'restore',
+            ])))) {
+            $results = $db->query('PRAGMA integrity_check');
+            if (!is_array($results) || !$results) {
+                msg(['type' => 'error', 'text' => $lang['dbo']['sqlite_check_failed']]);
+                return false;
+            }
+            $messages = array_column($results, 'integrity_check');
+            if (count($messages) !== count($results)) {
+                msg(['type' => 'error', 'text' => $lang['dbo']['sqlite_check_failed']]);
+                return false;
+            }
+            if (count($messages) === 1 && $messages[0] === 'ok') {
+                msg(['text' => $lang['dbo']['sqlite_check_ok']]);
+                return true;
+            }
+            msg([
+                'type' => 'error',
+                'text' => $lang['dbo']['sqlite_check_failed'],
+                'info' => implode('<br/>', array_map(static function ($message) {
+                    return htmlspecialchars((string) $message, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+                }, $messages)),
+            ]);
+            return false;
+        }
+        msg(['type' => 'error', 'text' => $lang['dbo']['sqlite_action_unavailable']]);
+        return false;
+    }
     // Update message counters
     if ($_REQUEST['cat_recount']) {
         // Обновляем счётчики в категориях
@@ -271,6 +358,24 @@ function systemDboForm()
         msg(['type' => 'error', 'text' => $lang['perm.denied']], 1, 1);
         ngSYSLOG(['plugin' => '#admin', 'item' => 'dbo', 'ds_id' => 0], ['action' => 'details'], null, [0, 'SECURITY.PERM']);
         return false;
+    }
+    if ($db->getDbType() === 'sqlite') {
+        require_once root . 'classes/NGSQLiteBackup.class.php';
+        try {
+            $backups = (new NGSQLiteBackup($db, $config['dbpath'] ?? $config['dbname'], root . 'backups'))->list();
+        } catch (Exception $e) {
+            error_log('Cannot list SQLite backups: ' . $e->getMessage());
+            msg(['type' => 'error', 'text' => $lang['dbo']['sqlite_backup_failed'],
+                'info' => htmlspecialchars($e->getMessage(), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8')]);
+            $backups = [];
+        }
+        $xt = $twig->loadTemplate('skins/default/tpl/dbo_sqlite.tpl');
+        return $xt->render([
+            'php_self' => $PHP_SELF,
+            'token' => genUToken('admin.dbo'),
+            'sqlite_backups' => $backups,
+            'admin_skin' => $config['admin_skin'],
+        ]);
     }
     $tableList = [];
     foreach ($db->query('SHOW TABLES FROM `' . $config['dbname'] . "` LIKE '" . prefix . "_%'") as $table) {

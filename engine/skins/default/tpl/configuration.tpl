@@ -149,9 +149,6 @@
 				</tr>
 			</table>
 			<!-- END: TABLE DB//Connection -->
-			{% if config['dbtype']|default('pdo') == 'sqlite' %}
-			{% include 'skins/default/tpl/configuration_sqlite_backup.tpl' %}
-			{% else %}
 			<!-- TABLE DB//Backup -->
 			<table class="table table-sm">
 				<tr>
@@ -170,12 +167,12 @@
 						<small class="form-text text-muted">{{ lang['auto_backup_time_desc'] }}</small>
 					</td>
 					<td width="50%">
-						<input type="text" name='save_con[auto_backup_time]' value='{{ config['auto_backup_time'] }}' class="form-control" maxlength="5"/>
+						<input type="{% if config['dbtype']|default('pdo') == 'sqlite' %}number{% else %}text{% endif %}" name='save_con[auto_backup_time]' value='{% if config['dbtype']|default('pdo') == 'sqlite' %}{{ config['auto_backup_time']|default('48')|e('html_attr') }}{% else %}{{ config['auto_backup_time'] }}{% endif %}' class="form-control" maxlength="5"{% if config['dbtype']|default('pdo') == 'sqlite' %} min="1" required{% endif %}/>
 					</td>
 				</tr>
+				{% include 'skins/default/tpl/configuration_sqlite_retention.tpl' %}
 			</table>
 			<!-- END: TABLE DB//Backup -->
-			{% endif %}
 		</div>
 		<!-- ########################## SECURITY TAB ########################## -->
 		<div id="userTabs-security" class="tab-pane">

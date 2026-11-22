@@ -56,6 +56,20 @@ function systemConfigSave()
     if (is_null($save_con) || !is_array($save_con)) {
         return false;
     }
+    if (($save_con['dbtype'] ?? '') === 'sqlite' && !empty($save_con['auto_backup']) &&
+        (!isset($save_con['auto_backup_time']) ||
+            filter_var($save_con['auto_backup_time'], FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) === false)) {
+        msg(['type' => 'error', 'text' => $lang['sqlite_backup_invalid_interval']]);
+        return false;
+    }
+    if (($save_con['dbtype'] ?? '') === 'sqlite' && isset($save_con['sqlite_backup_retention'])) {
+        require_once root . 'classes/NGSQLiteBackup.class.php';
+        if (!is_string($save_con['sqlite_backup_retention']) ||
+            !array_key_exists($save_con['sqlite_backup_retention'], NGSQLiteBackup::RETENTION_DAYS)) {
+            msg(['type' => 'error', 'text' => $lang['sqlite_backup_invalid_retention']]);
+            return false;
+        }
+    }
     $smiliesMode = $save_con['smilies_mode'] ?? ($config['smilies_mode'] ?? 'emoji');
     $save_con['smilies_mode'] = in_array($smiliesMode, ['emoji', 'images'], true) ? $smiliesMode : 'emoji';
     $contentFormat = $save_con['content_format'] ?? (($config['use_bbcodes'] ?? false) ? 'bbcode' : 'disabled');

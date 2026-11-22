@@ -110,6 +110,47 @@ function initGZipHandler()
 function AutoBackup($delayed = false, $force = false)
 {
     global $config;
+    $db = NGEngine::getInstance()->getDB();
+    if ($db->getDbType() === 'sqlite') {
+        require_once root . 'classes/NGSQLiteBackup.class.php';
+        $databasePath = realpath($config['dbpath'] ?? $config['dbname'] ?? '');
+        if ($databasePath === false) {
+            error_log('SQLite automatic backup failed: database path does not exist');
+            return;
+        }
+        $lockPath = root . 'cache/sqlite_backup_' . substr(hash('sha256', $databasePath), 0, 16) . '.lock';
+        $lock = fopen($lockPath, 'c+');
+        if ($lock === false) {
+            error_log('SQLite automatic backup failed: cannot open lock file');
+            return;
+        }
+        try {
+            if (!flock($lock, LOCK_EX | LOCK_NB)) {
+                return;
+            }
+            $lastBackup = (int) stream_get_contents($lock);
+            $interval = (int) ($config['auto_backup_time'] ?? 0);
+            if ($interval <= 0) {
+                throw new RuntimeException('Automatic backup interval must be a positive number of hours');
+            }
+            $now = time();
+            if ($force || $now > $lastBackup + $interval * 3600 + ($delayed ? 1800 : 0)) {
+                $backups = new NGSQLiteBackup($db, $databasePath, root . 'backups');
+                $backupName = $backups->create();
+                rewind($lock);
+                if (!ftruncate($lock, 0) || fwrite($lock, (string) $now) === false || !fflush($lock)) {
+                    throw new RuntimeException('Cannot update the automatic backup timestamp');
+                }
+                $backups->prune((string) ($config['sqlite_backup_retention'] ?? 'never'), $backupName);
+            }
+        } catch (Exception $e) {
+            error_log('SQLite automatic backup or cleanup failed: ' . $e->getMessage());
+        } finally {
+            flock($lock, LOCK_UN);
+            fclose($lock);
+        }
+        return;
+    }
     $backupSuffix = defined('prefix') ? '_' . prefix : '';
     $backupFlagFile = root . 'cache/last_backup' . $backupSuffix . '.tmp';
     $backupMarkerFile = root . 'cache/last_backup_marker' . $backupSuffix . '.tmp';

@@ -45,6 +45,9 @@ class NGPDO
         $registerFunction('NOW', function () {
             return date('Y-m-d H:i:s');
         }, 0);
+        $registerFunction('RAND', function () {
+            return mt_rand() / (mt_getrandmax() + 1);
+        }, 0);
         $registerFunction('UNIX_TIMESTAMP', function ($value = null) {
             if ($value === null) {
                 return time();
@@ -130,9 +133,10 @@ class NGPDO
             $tableName = str_replace("'", "''", $match[1]);
             return "SELECT name AS 'Table', sql AS 'Create Table' FROM sqlite_master WHERE type = 'table' AND name = '$tableName'";
         }
-        if (preg_match('/^\s*SHOW\s+(?:COLUMNS|FIELDS)\s+FROM\s+`?([^`\s;]+)`?\s*$/i', $sql, $match)) {
+        if (preg_match('/^\s*SHOW\s+(?:COLUMNS|FIELDS)\s+FROM\s+`?([^`\s;]+)`?(?:\s+LIKE\s+(.+?))?\s*;?\s*$/i', $sql, $match)) {
             $tableName = str_replace("'", "''", $match[1]);
-            return "SELECT name AS Field, type AS Type, CASE \"notnull\" WHEN 1 THEN 'NO' ELSE 'YES' END AS `Null`, dflt_value AS `Default`, CASE pk WHEN 1 THEN 'PRI' ELSE '' END AS `Key` FROM pragma_table_info('$tableName')";
+            $where = isset($match[2]) ? ' WHERE name LIKE ' . $match[2] : '';
+            return "SELECT name AS Field, type AS Type, CASE \"notnull\" WHEN 1 THEN 'NO' ELSE 'YES' END AS `Null`, dflt_value AS `Default`, CASE pk WHEN 1 THEN 'PRI' ELSE '' END AS `Key` FROM pragma_table_info('$tableName')" . $where;
         }
         if (preg_match('/^\s*SHOW\s+TABLE\s+STATUS(?:\s+FROM\s+`[^`]+`)?(?:\s+(LIKE\s+.+|WHERE\s+.+))?\s*$/i', $sql, $match)) {
             $where = $match[1] ?? '';
