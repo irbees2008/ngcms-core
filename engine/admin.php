@@ -56,6 +56,11 @@ if ($action === 'logout') {
 }
 // Show LOGIN screen if user is not logged in
 if (!is_array($userROW)) {
+    if (!isset($GLOBALS['ngSSOContext'])) {
+        require_once root . 'includes/inc/sso_bootstrap.php';
+        $ssoMasterSite = is_string($multimaster ?? null) && $multimaster !== '' ? $multimaster : 'main';
+        ngInitializeSSOAuth($cookieHost, $multiDomainName ?: $ssoMasterSite, $ssoMasterSite, is_array($multiconfig ?? null) ? $multiconfig : []);
+    }
     $tVars = [
         'php_self'   => $PHP_SELF,
         'redirect'   => htmlspecialchars($_SERVER['REQUEST_URI'] ?? '', ENT_QUOTES),
@@ -63,6 +68,7 @@ if (!is_array($userROW)) {
         'home_title' => home_title,
         'error'      => ($SYSTEM_FLAGS['auth_fail']) ? $lang['msge_login'] : '',
         'is_error'   => ($SYSTEM_FLAGS['auth_fail']) ? '$1' : '',
+        'sso_login_url' => isset($GLOBALS['ngSSOContext']) ? 'sso.php?dest=admin' : '',
     ];
     $xt = $twig->loadTemplate(tpl_actions . 'login.tpl');
     echo $xt->render($tVars);

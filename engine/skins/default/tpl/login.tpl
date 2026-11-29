@@ -36,6 +36,7 @@
 						<div class="card-footer">
 							<div class="text-center text-muted">2008-{{ year }} © <a href="http://ngcms.org" target="_blank">Next Generation CMS</a></div>
 						</div>
+						{% include 'skins/default/tpl/login_sso.tpl' %}
 					</form>
 				</div>
 			</div>

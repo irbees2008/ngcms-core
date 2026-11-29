@@ -1,5 +1,8 @@
 # SQLite Configuration Examples
 
+> These configuration examples are historical and do not match the current
+> installer (`dbtype = sqlite`, `dbpath`); see [SQLite integration](./sqlite-integration.md).
+
 ## Example 1: SQLite Configuration in config.php
 
 ```php
@@ -129,92 +132,10 @@ chmod 700 data/
 
 ## Backup and Restore Examples
 
-### PHP Backup function for SQLite
-
-```php
-function backupSQLiteDatabase($dbPath, $backupDir = 'backups') {
-    if (!file_exists($dbPath)) {
-        return false;
-    }
-    
-    // Create backup directory if not exists
-    if (!is_dir($backupDir)) {
-        mkdir($backupDir, 0755, true);
-    }
-    
-    // Generate backup filename with timestamp
-    $backupFile = $backupDir . '/database.sqlite.' . date('Y-m-d-H-i-s');
-    
-    // Copy database file
-    if (copy($dbPath, $backupFile)) {
-        return $backupFile;
-    }
-    
-    return false;
-}
-```
-
-### Restore function
-
-```php
-function restoreSQLiteDatabase($backupFile, $dbPath) {
-    if (!file_exists($backupFile)) {
-        return false;
-    }
-    
-    // Backup current database
-    if (file_exists($dbPath)) {
-        copy($dbPath, $dbPath . '.before-restore');
-    }
-    
-    // Restore from backup
-    if (copy($backupFile, $dbPath)) {
-        // Fix permissions
-        chmod($dbPath, 0640);
-        return true;
-    }
-    
-    return false;
-}
-```
-
-### Automated backup via cron
-
-```php
-<?php
-// backup_sqlite.php
-require_once 'engine/core.php';
-
-$dbPath = $config['dbpath'];
-$backupDir = 'engine/backups/sqlite';
-
-// Create backup directory
-if (!is_dir($backupDir)) {
-    mkdir($backupDir, 0755, true);
-}
-
-// Create backup
-$backupFile = $backupDir . '/database.sqlite.' . date('Y-m-d-H-i-s');
-if (copy($dbPath, $backupFile)) {
-    echo "Backup created: " . $backupFile . "\n";
-    
-    // Keep only last 10 backups
-    $files = glob($backupDir . '/database.sqlite.*');
-    if (count($files) > 10) {
-        usort($files, function($a, $b) {
-            return filemtime($a) - filemtime($b);
-        });
-        
-        // Delete old backups
-        for ($i = 0; $i < count($files) - 10; $i++) {
-            unlink($files[$i]);
-        }
-    }
-} else {
-    echo "Backup failed!\n";
-}
-?>
-```
+Use SQLite's Online Backup API or the `sqlite3` `.backup` command as described
+in [SQLite integration](./sqlite-integration.md#резервное-копирование). Copying
+only the main database file can lose changes stored in the WAL. Never overwrite
+an active database when restoring a backup.
 
 ## Performance Tuning for SQLite
 

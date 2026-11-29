@@ -107,6 +107,7 @@
 										{{ lang['login'] }}
 									</button>
 								</div>
+								{% include 'skins/default/tpl/login_sso.tpl' %}
 							</form>
 						</div>
 					</div>

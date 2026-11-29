@@ -470,6 +470,17 @@ function coreLoginAction($row = null, $redirect = null)
             }
         }
         $template['vars']['mainblock'] = $twig->render('login.tpl', $tvars);
+        if (!isset($GLOBALS['ngSSOContext'])) {
+            require_once root . 'includes/inc/sso_bootstrap.php';
+            $ssoMasterSite = is_string($GLOBALS['multimaster'] ?? null) && $GLOBALS['multimaster'] !== '' ? $GLOBALS['multimaster'] : 'main';
+            ngInitializeSSOAuth($GLOBALS['cookieHost'], $GLOBALS['multiDomainName'] ?: $ssoMasterSite, $ssoMasterSite, is_array($GLOBALS['multiconfig'] ?? null) ? $GLOBALS['multiconfig'] : []);
+        }
+        if (isset($GLOBALS['ngSSOContext']) &&
+            preg_match('#\A((?:/[a-zA-Z0-9._~-]+)*)/index\.php\z#D', $_SERVER['SCRIPT_NAME'] ?? '', $ssoPath)) {
+            $url = $ssoPath[1] . '/engine/sso.php?dest=site';
+            $template['vars']['mainblock'] .= '<p><a href="' . htmlspecialchars($url, ENT_QUOTES, 'UTF-8') . '">' .
+                htmlspecialchars($lang['sso_login'], ENT_QUOTES, 'UTF-8') . '</a></p>';
+        }
     }
 }
 function coreLogin()

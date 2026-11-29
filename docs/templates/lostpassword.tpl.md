@@ -2,10 +2,8 @@
 
 Данный шаблон отвечает за генерацию страницы восстановления утерянного пароля.
 Следует учитывать, что за набор используемых переменных отвечают плагины авторизации и их настройки, поэтому в этом шаблоне вы не найдёте предопределённого набора переменных с использованием которых можно восстановить пароль.
-Для генерации страницы восстановления утраченного пароля используется сразу 3 шаблона:
-
-- `lostpassword.tpl` – Основной шаблон.
-  Шаблон должен содержать форму (тег `<form>`, метод запроса – _POST_), которая позволит вводить данные, необходимые для восстановления пароля.
+Шаблон должен содержать форму (тег `<form>`, метод запроса – _POST_) и скрытое поле `type` со значением `send`.
+Поля из `entries` выводятся внутри формы. В текущем обработчике массив передаётся непосредственно в `lostpassword.tpl`; отдельные шаблоны строк автоматически не подключаются.
 
 В теме `Counstruct-City` страница оформлена Bootstrap-карточкой в стиле формы авторизации. Динамические поля, CAPTCHA, скрытое поле `type=send` и отправка POST-запроса сохранены.
 
@@ -24,8 +22,22 @@
 
 ### Переменные:
 
-- `entries` – используется для вставки списка строк с переменными, необходимыми для восстановления пароля;
+- `entries` – массив полей и текстовых сообщений, необходимых для восстановления пароля;
+- `form_action` – адрес обработчика формы;
 - `captcha_source_url` – URL защитного кода безопасности.
+- `captcha_widget` – HTML виджета CAPTCHA, если его добавил плагин.
+
+Каждый элемент `entries` содержит:
+
+- `type` – `input`, `password`, `hidden`, `text` (textarea), `select`, `manual` или `message`;
+- `name`, `id` (необязательный), `title`, `descr`, `error` – имя, идентификатор, заголовок, описание и ошибка поля;
+- `value`, `values` – значение поля и варианты для `select`;
+- `html_flags` – готовые HTML-атрибуты поля;
+- `manual` – готовый HTML для поля типа `manual`;
+- `text` – текст элемента типа `message`;
+- `input` – готовый HTML поля, сохранённый для совместимости с другими шаблонами.
+
+Шаблон `default` формирует поля непосредственно из этих переменных. Значения атрибутов и текст вариантов необходимо экранировать через `|e`: автоматическое экранирование в движке отключено. `html_flags` и `manual` содержат готовый HTML и выводятся без экранирования.
 
 ### Доступные языковые переменные:
 
@@ -34,38 +46,17 @@
 
 ## Пример заполнения шаблона
 
-В примере показан минимально набор для полнофункциональной работы:
+Пример текстового поля внутри формы:
 
 ```html
-<div class="block-title">{{ lang['lostpassword'] }}</div>
-{{ entries }} {% if flags.hasCaptcha %}
-<form name="lostpassword" action="{{ form_action }}" method="post">
-  <input type="hidden" name="type" value="send" />
-  {% if flags.hasCaptcha %}
-  <div class="label label-table captcha pull-left">
-    <label>{{ lang['captcha'] }}:</label>
-    <input type="text" name="vcode" class="input" />
-    <img
-      id="img_captcha"
-      onclick="reload_captcha();"
-      src="{{ captcha_source_url }}?force=1"
-      alt="{{ lang['captcha'] }}"
-      style="cursor: pointer;" />
-    <div class="label-desc">{{ lang['captcha_desc'] }}</div>
-  </div>
+{% for entry in entries %}
+  {% if entry.type == 'input' %}
+    <label{% if entry.id %} for="{{ entry.id|e }}"{% endif %}>{{ entry.title }}</label>
+    <input{% if entry.id %} id="{{ entry.id|e }}"{% endif %}
+      type="text" name="{{ entry.name|e }}" title="{{ entry.title|e }}"
+      {{ entry.html_flags|raw }} value="{{ entry.value|e }}" />
   {% endif %}
-  <div class="clearfix"></div>
-  <div class="label">
-    <input type="submit" value="{{ lang['send_pass'] }}" class="button" />
-  </div>
-</form>
-{% endif %}
-<script type="text/javascript">
-  function reload_captcha() {
-    var captcha = document.getElementById("img_captcha");
-    if (captcha) {
-      captcha.src = "{{ captcha_source_url }}?force=1&t=" + Date.now();
-    }
-  }
-</script>
+{% endfor %}
 ```
+
+Остальные типы полей необходимо также обработать. При включённой встроенной CAPTCHA форма должна выводить `vcode` и изображение `captcha_source_url`; для CAPTCHA плагина — `captcha_widget`. Текущий шаблон `default` эти элементы не выводит.

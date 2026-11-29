@@ -408,6 +408,16 @@ $timer->registerEvent('Ready to load auth plugins');
 loadActionHandlers('auth');
 // Load user's permissions DB
 loadPermissions();
+if (isset($_COOKIE['zz_auth']) && is_string($_COOKIE['zz_auth']) && str_starts_with($_COOKIE['zz_auth'], 'sso')) {
+    require_once root . 'includes/inc/sso_bootstrap.php';
+    $ssoMasterSite = is_string($multimaster ?? null) && $multimaster !== '' ? $multimaster : 'main';
+    ngInitializeSSOAuth(
+        $cookieHost,
+        $multiDomainName ?: $ssoMasterSite,
+        $ssoMasterSite,
+        is_array($multiconfig ?? null) ? $multiconfig : []
+    );
+}
 // ============================================================================
 // Initialize system libraries
 // ============================================================================
@@ -448,6 +458,17 @@ if (isset($AUTH_METHOD[$config['auth_module']]) && isset($AUTH_METHOD[$config['a
     }
 } else {
     echo "Fatal error: No auth module is found.<br />Configuration is damaged, please restore from backup or perform manual fix.<br />\n";
+}
+if (!$is_logged && empty($_SESSION['ng_sso_auto_suppressed']) &&
+    (int) ($_SESSION['ng_sso_auto_done_until'] ?? 0) <= time()) {
+    require_once root . 'includes/inc/sso_bootstrap.php';
+    $ssoMasterSite = is_string($multimaster ?? null) && $multimaster !== '' ? $multimaster : 'main';
+    ngSSOMaybeStartAuto(
+        $cookieHost,
+        $multiDomainName ?: $ssoMasterSite,
+        $ssoMasterSite,
+        is_array($multiconfig ?? null) ? $multiconfig : []
+    );
 }
 // [[MARKER]] Authentication process is complete
 $timer->registerEvent('Auth procedure is finished');

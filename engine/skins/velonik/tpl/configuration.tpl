@@ -1108,6 +1108,7 @@
 							<textarea cols="45" rows="3" name="save_con[mydomains]" class="form-control">{{ config['mydomains'] }}</textarea>
 						</td>
 					</tr>
+					{% include 'skins/default/tpl/configuration_sso.tpl' %}
 				</table>
 			</div>
 			{% if canManageMultisite %}

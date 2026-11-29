@@ -39,7 +39,7 @@ $twig->addFunction(new \Twig\TwigFunction('mkSelectNY', 'twigmkSelectNY'));
 // Save system config
 function systemConfigSave()
 {
-    global $lang, $config, $mysql, $notify;
+    global $lang, $config, $mysql, $notify, $userROW, $multiDomainName;
     // Check for permissions
     if (!checkPermission(['plugin' => '#admin', 'item' => 'configuration'], null, 'modify')) {
         msg(['type' => 'error', 'text' => $lang['perm.denied']], 1, 1);
@@ -104,6 +104,33 @@ function systemConfigSave()
             }
         }
     }
+    $ssoMaster = is_string($GLOBALS['multimaster'] ?? null) && $GLOBALS['multimaster'] !== ''
+        ? $GLOBALS['multimaster'] : 'main';
+    $canManageSSO = !$siteId && (int) ($userROW['status'] ?? 0) === 1 &&
+        (empty($multiDomainName) || $multiDomainName === $ssoMaster) &&
+        realpath(confroot) === realpath(root . 'conf/');
+    $ssoSubmitted = $canManageSSO && array_key_exists('sso_enabled', $save_con);
+    require_once root . 'includes/inc/sso_bootstrap.php';
+    $oldSettings = is_file($configFile) ? ngSSOLoadConfig($configFile) : [];
+    foreach (['uprefix', 'use_multisite'] as $key) {
+        if (!array_key_exists($key, $save_con) && array_key_exists($key, $oldSettings)) {
+            $save_con[$key] = $oldSettings[$key];
+        }
+    }
+    if (!$ssoSubmitted) {
+        foreach (['sso_enabled', 'sso_auto', 'sso_domains'] as $key) {
+            if (array_key_exists($key, $oldSettings)) {
+                $save_con[$key] = $oldSettings[$key];
+            } else {
+                unset($save_con[$key]);
+            }
+        }
+    } elseif (!is_string($save_con['sso_enabled']) || !in_array($save_con['sso_enabled'], ['0', '1'], true) ||
+        !isset($save_con['sso_auto'], $save_con['sso_domains']) || !is_string($save_con['sso_auto']) ||
+        !in_array($save_con['sso_auto'], ['0', '1'], true) || !is_string($save_con['sso_domains'])) {
+        msg(['type' => 'error', 'text' => $lang['sso_config_error']]);
+        return false;
+    }
     // Check if DB connection params are correct (only for main config)
     if (!$siteId) {
         try {
@@ -128,6 +155,37 @@ function systemConfigSave()
             $sqlTest = $sx->getLegacyDB();
         } catch (Exception $e) {
             msgSticker($lang['dbcheck_error'], 'error');
+            return false;
+        }
+    }
+    $hasSsoConfigChanges = static function (array $newSettings) use ($oldSettings): bool {
+        foreach (['sso_enabled', 'sso_domains', 'use_multisite', 'dbtype', 'dbhost', 'dbuser', 'dbpasswd',
+            'dbname', 'dbpath', 'prefix', 'uprefix', 'auth_module', 'auth_db'] as $key) {
+            if (($oldSettings[$key] ?? '') !== ($newSettings[$key] ?? '')) {
+                return true;
+            }
+        }
+        return false;
+    };
+    $ssoConfigChanged = !$siteId && $hasSsoConfigChanges($save_con);
+    if ($ssoSubmitted || (!$siteId && $ssoConfigChanged && ($oldSettings['sso_enabled'] ?? '0') === '1')) {
+        if ($save_con['sso_enabled'] === '1' &&
+            (empty($_SERVER['HTTPS']) || strtolower((string) $_SERVER['HTTPS']) === 'off')) {
+            msg(['type' => 'error', 'text' => $lang['sso_https_required']]);
+            return false;
+        }
+        try {
+            if ($save_con['sso_enabled'] === '1') {
+                $ssoSites = is_array($GLOBALS['multiconfig'] ?? null) ? $GLOBALS['multiconfig'] : [];
+                $save_con['sso_domains'] = ngSSOPrepareConfiguration($save_con, $ssoSites, $ssoMaster);
+            }
+            if (($oldSettings['sso_enabled'] ?? '0') === '1' && $hasSsoConfigChanges($save_con)) {
+                $oldStore = new NGSSOStore(ngSSOConnectDatabase($oldSettings), $oldSettings['prefix'] ?? '');
+                $oldStore->revokeAllSessions();
+            }
+        } catch (Throwable $exception) {
+            error_log('SSO configuration failed: ' . get_class($exception) . ' (' . $exception->getCode() . ')');
+            msg(['type' => 'error', 'text' => $lang['sso_config_error'], 'info' => $lang['sso_config_error_desc']]);
             return false;
         }
     }
@@ -163,7 +221,7 @@ function systemConfigSave()
 // Show configuration form
 function systemConfigEditForm()
 {
-    global $lang, $AUTH_CAPABILITIES, $PHP_SELF, $twig, $multiconfig, $multiDomainName;
+    global $lang, $AUTH_CAPABILITIES, $PHP_SELF, $twig, $multiconfig, $multiDomainName, $userROW;
     // Check for token
     if (!checkPermission(['plugin' => '#admin', 'item' => 'configuration'], null, 'details')) {
         msg(['type' => 'error', 'text' => $lang['perm.denied']], 1, 1);
@@ -245,6 +303,7 @@ function systemConfigEditForm()
     $cfgForTpl['auth_module'] = $currentAuthModule;
     $cfgForTpl['auth_db'] = $currentAuthDB;
     $cfgForTpl['content_format'] = $config['content_format'] ?? (!empty($config['use_bbcodes']) ? 'bbcode' : 'disabled');
+    $isMaster = empty($multiDomainName) || $multiDomainName === ($multimaster ?: 'main');
     // Format timezone list with UTC offset
     $timezoneList = [];
     foreach (timezone_identifiers_list() as $timezone) {
@@ -280,9 +339,11 @@ function systemConfigEditForm()
         'currentSite'           => $currentSite,
         'siteId'                => $siteId,
         'multiDomainName'       => $multiDomainName ?? 'main',
-        'isMainSite'            => empty($multiDomainName) || $multiDomainName === 'main',
-        'canManageMultisite'    => (empty($multiDomainName) || $multiDomainName === 'main')
+        'isMainSite'            => $isMaster,
+        'canManageMultisite'    => $isMaster
             && checkPermission(['plugin' => '#admin', 'item' => 'configuration'], null, 'modify'),
+        'canManageSSO'          => $isMaster && !$currentSite && (int) ($userROW['status'] ?? 0) === 1 &&
+            checkPermission(['plugin' => '#admin', 'item' => 'configuration'], null, 'modify'),
     ];
     //
     // Fill parameters for multiconfig
