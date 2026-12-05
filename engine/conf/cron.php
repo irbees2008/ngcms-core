@@ -50,4 +50,14 @@ return array (
     'plugin' => 'nsched',
     'handler' => 'run',
   ),
+  5 => 
+  array (
+    'min' => '0',
+    'hour' => '0,23',
+    'day' => '*',
+    'month' => '*',
+    'dow' => '*',
+    'plugin' => 'site_stats',
+    'handler' => 'run',
+  ),
 );

@@ -58,14 +58,17 @@ function systemConfigSave()
     }
     if (($save_con['dbtype'] ?? '') === 'sqlite' && !empty($save_con['auto_backup']) &&
         (!isset($save_con['auto_backup_time']) ||
-            filter_var($save_con['auto_backup_time'], FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) === false)) {
+            filter_var($save_con['auto_backup_time'], FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) === false)
+    ) {
         msg(['type' => 'error', 'text' => $lang['sqlite_backup_invalid_interval']]);
         return false;
     }
     if (($save_con['dbtype'] ?? '') === 'sqlite' && isset($save_con['sqlite_backup_retention'])) {
         require_once root . 'classes/NGSQLiteBackup.class.php';
-        if (!is_string($save_con['sqlite_backup_retention']) ||
-            !array_key_exists($save_con['sqlite_backup_retention'], NGSQLiteBackup::RETENTION_DAYS)) {
+        if (
+            !is_string($save_con['sqlite_backup_retention']) ||
+            !array_key_exists($save_con['sqlite_backup_retention'], NGSQLiteBackup::RETENTION_DAYS)
+        ) {
             msg(['type' => 'error', 'text' => $lang['sqlite_backup_invalid_retention']]);
             return false;
         }
@@ -125,9 +128,11 @@ function systemConfigSave()
                 unset($save_con[$key]);
             }
         }
-    } elseif (!is_string($save_con['sso_enabled']) || !in_array($save_con['sso_enabled'], ['0', '1'], true) ||
+    } elseif (
+        !is_string($save_con['sso_enabled']) || !in_array($save_con['sso_enabled'], ['0', '1'], true) ||
         !isset($save_con['sso_auto'], $save_con['sso_domains']) || !is_string($save_con['sso_auto']) ||
-        !in_array($save_con['sso_auto'], ['0', '1'], true) || !is_string($save_con['sso_domains'])) {
+        !in_array($save_con['sso_auto'], ['0', '1'], true) || !is_string($save_con['sso_domains'])
+    ) {
         msg(['type' => 'error', 'text' => $lang['sso_config_error']]);
         return false;
     }
@@ -159,8 +164,23 @@ function systemConfigSave()
         }
     }
     $hasSsoConfigChanges = static function (array $newSettings) use ($oldSettings): bool {
-        foreach (['sso_enabled', 'sso_domains', 'use_multisite', 'dbtype', 'dbhost', 'dbuser', 'dbpasswd',
-            'dbname', 'dbpath', 'prefix', 'uprefix', 'auth_module', 'auth_db'] as $key) {
+        foreach (
+            [
+                'sso_enabled',
+                'sso_domains',
+                'use_multisite',
+                'dbtype',
+                'dbhost',
+                'dbuser',
+                'dbpasswd',
+                'dbname',
+                'dbpath',
+                'prefix',
+                'uprefix',
+                'auth_module',
+                'auth_db'
+            ] as $key
+        ) {
             if (($oldSettings[$key] ?? '') !== ($newSettings[$key] ?? '')) {
                 return true;
             }
@@ -169,8 +189,10 @@ function systemConfigSave()
     };
     $ssoConfigChanged = !$siteId && $hasSsoConfigChanges($save_con);
     if ($ssoSubmitted || (!$siteId && $ssoConfigChanged && ($oldSettings['sso_enabled'] ?? '0') === '1')) {
-        if ($save_con['sso_enabled'] === '1' &&
-            (empty($_SERVER['HTTPS']) || strtolower((string) $_SERVER['HTTPS']) === 'off')) {
+        if (
+            $save_con['sso_enabled'] === '1' &&
+            (empty($_SERVER['HTTPS']) || strtolower((string) $_SERVER['HTTPS']) === 'off')
+        ) {
             msg(['type' => 'error', 'text' => $lang['sso_https_required']]);
             return false;
         }
@@ -386,7 +408,7 @@ function multisiteAdd()
     $domains = trim($_POST['domains'] ?? '');
     $active = intval($_POST['active'] ?? 1);
     $langCode = trim($_POST['lang_code'] ?? 'ru'); // Language code for the site
-    $multilangEnabled = intval($_POST['multilang_enabled'] ?? 1); // Enable multilang translations
+    $multilangEnabled = intval($_POST['multilang_enabled'] ?? 0); // Enable multilang translations
     // Database configuration
     $dbType = trim($_POST['db_type'] ?? 'shared'); // 'shared' or 'separate'
     $dbConfig = [];
@@ -473,14 +495,13 @@ function multisiteAdd()
     }
     // Test connection to separate database if needed
     if ($dbType === 'separate') {
-        // Check: same host + same db name + same prefix as main site = literally the same tables
-        $sameAsMain = (
-            ($dbConfig['host'] === $config['dbhost']) &&
-            ($dbConfig['name'] === $config['dbname']) &&
-            ($dbConfig['prefix'] === $config['prefix'])
+        // Separate mode must use a different database, regardless of table prefix.
+        $sameDatabaseAsMain = (
+            strcasecmp(trim($dbConfig['host']), trim((string) ($config['dbhost'] ?? ''))) === 0 &&
+            strcasecmp(trim($dbConfig['name']), trim((string) ($config['dbname'] ?? ''))) === 0
         );
-        if ($sameAsMain) {
-            msg(['type' => 'error', 'text' => $lang['multisite_same_as_main'] ?? 'Отдельная БД совпадает с основной (одинаковые хост, имя БД и префикс). Используйте тип «Общая база данных» или укажите другой префикс / другую базу.']);
+        if ($sameDatabaseAsMain) {
+            msg(['type' => 'error', 'text' => $lang['multisite_same_as_main'] ?? 'Для отдельного режима укажите базу, отличную от основной. Для другого префикса выберите общую базу.']);
             return false;
         }
         try {
@@ -494,10 +515,6 @@ function multisiteAdd()
             if ($testConnection->connect_error) {
                 msg(['type' => 'error', 'text' => str_replace('{error}', $testConnection->connect_error, $lang['multisite_db_error'])]);
                 return false;
-            }
-            // If same host+db but different prefix — warn that it works like shared mode
-            if (($dbConfig['host'] === $config['dbhost']) && ($dbConfig['name'] === $config['dbname'])) {
-                msg(['type' => 'info', 'text' => $lang['multisite_same_db_diff_prefix'] ?? 'Внимание: используется та же физическая БД что и у основного сайта, но с другим префиксом. Это эквивалентно режиму «Общая база данных».']);
             }
             // Check if prefix already exists in that database
             if (!empty($dbConfig['prefix'])) {
